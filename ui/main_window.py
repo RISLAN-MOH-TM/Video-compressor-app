@@ -1,8 +1,6 @@
 """
 ui/main_window.py
 MainWindow — root CustomTkinter window.
-Hosts FilePanel, SettingsPanel (left column) and ProgressPanel (right column).
-Owns the Compress button and wires everything through CompressionController.
 """
 
 import os
@@ -17,19 +15,17 @@ from ui.progress_panel import ProgressPanel
 from ui.settings_panel import SettingsPanel
 
 APP_VERSION = "1.0.0"
-POLL_INTERVAL_MS = 100  # how often to drain the controller queue
+POLL_INTERVAL_MS = 80   # ms between queue drains (~12.5 fps update rate)
 
 
 class MainWindow(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        # --- window setup ---
         self.title("Video Compressor")
-        self.minsize(860, 580)
-        self.geometry("1020x660")
+        self.minsize(900, 620)
+        self.geometry("1100x700")
 
-        # Try to set icon (silently skip if file is missing)
         icon_path = os.path.join(os.path.dirname(__file__), "..", "assets", "icon.ico")
         if os.path.isfile(icon_path):
             try:
@@ -51,9 +47,10 @@ class MainWindow(ctk.CTk):
     # ------------------------------------------------------------------
 
     def _build_ui(self):
+        # Row 1 (panels) expands; row 0 (header) and row 2 (footer) are fixed
         self.grid_rowconfigure(1, weight=1)
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_columnconfigure(1, weight=2)
+        self.grid_columnconfigure(0, weight=2)   # left: controls
+        self.grid_columnconfigure(1, weight=3)   # right: log — wider
 
         # ── Header ────────────────────────────────────────────────────
         header = ctk.CTkFrame(self, corner_radius=0, height=52)
@@ -71,7 +68,7 @@ class MainWindow(ctk.CTk):
         self._theme_btn = ctk.CTkButton(
             header,
             text="☀️  Light Mode",
-            width=120,
+            width=130,
             height=30,
             command=self._toggle_theme,
             fg_color="transparent",
@@ -79,49 +76,40 @@ class MainWindow(ctk.CTk):
         )
         self._theme_btn.grid(row=0, column=1, padx=18, pady=12, sticky="e")
 
-        # ── Left column ───────────────────────────────────────────────
-        left = ctk.CTkFrame(self, corner_radius=0)
-        left.grid(row=1, column=0, padx=(10, 5), pady=(10, 0), sticky="nsew")
-        left.grid_rowconfigure(2, weight=1)
-        left.grid_columnconfigure(0, weight=1)
+        # ── Left column (scrollable so it never clips) ─────────────────
+        left_scroll = ctk.CTkScrollableFrame(self, label_text="")
+        left_scroll.grid(row=1, column=0, padx=(10, 5), pady=(10, 0), sticky="nsew")
+        left_scroll.grid_columnconfigure(0, weight=1)
 
-        # FilePanel
         self._file_panel = FilePanel(
-            left,
+            left_scroll,
             on_files_changed=self._on_files_changed,
             corner_radius=8,
         )
-        self._file_panel.grid(row=0, column=0, padx=0, pady=(0, 6), sticky="ew")
+        self._file_panel.grid(row=0, column=0, pady=(0, 8), sticky="ew")
 
-        # SettingsPanel
-        self._settings_panel = SettingsPanel(left, corner_radius=8)
-        self._settings_panel.grid(row=1, column=0, padx=0, pady=(0, 6), sticky="ew")
+        self._settings_panel = SettingsPanel(left_scroll, corner_radius=8)
+        self._settings_panel.grid(row=1, column=0, pady=(0, 8), sticky="ew")
 
-        # Spacer
-        ctk.CTkFrame(left, fg_color="transparent").grid(
-            row=2, column=0, sticky="nsew"
-        )
-
-        # Compress button
+        # Compress button lives inside the scroll frame too
         self._compress_btn = ctk.CTkButton(
-            left,
+            left_scroll,
             text="🚀  Compress",
-            height=46,
+            height=50,
             font=ctk.CTkFont(size=16, weight="bold"),
             command=self._on_compress_clicked,
         )
-        self._compress_btn.grid(row=3, column=0, padx=8, pady=(0, 4), sticky="ew")
+        self._compress_btn.grid(row=2, column=0, pady=(4, 4), sticky="ew")
 
-        # Validation error label
         self._error_label = ctk.CTkLabel(
-            left,
+            left_scroll,
             text="",
             text_color="#e05252",
             font=ctk.CTkFont(size=11),
             anchor="w",
-            wraplength=260,
+            wraplength=300,
         )
-        self._error_label.grid(row=4, column=0, padx=10, pady=(0, 6), sticky="ew")
+        self._error_label.grid(row=3, column=0, pady=(0, 8), sticky="ew")
 
         # ── Right column ──────────────────────────────────────────────
         right = ctk.CTkFrame(self, corner_radius=0)
@@ -129,8 +117,8 @@ class MainWindow(ctk.CTk):
         right.grid_rowconfigure(0, weight=1)
         right.grid_columnconfigure(0, weight=1)
 
-        self._progress_panel = ProgressPanel(right, corner_radius=8)
-        self._progress_panel.grid(row=0, column=0, padx=0, pady=0, sticky="nsew")
+        self._progress_panel = ProgressPanel(right, corner_radius=0, fg_color="transparent")
+        self._progress_panel.grid(row=0, column=0, sticky="nsew")
 
         # ── Footer ────────────────────────────────────────────────────
         footer = ctk.CTkFrame(self, corner_radius=0, height=28)
@@ -149,8 +137,7 @@ class MainWindow(ctk.CTk):
     # ------------------------------------------------------------------
 
     def _toggle_theme(self):
-        current = ctk.get_appearance_mode()
-        if current == "Dark":
+        if ctk.get_appearance_mode() == "Dark":
             ctk.set_appearance_mode("light")
             self._theme_btn.configure(text="🌙  Dark Mode")
         else:
@@ -158,9 +145,7 @@ class MainWindow(ctk.CTk):
             self._theme_btn.configure(text="☀️  Light Mode")
 
     def _on_files_changed(self, paths: List[str]):
-        """Called when the user adds/removes files in FilePanel."""
         self._error_label.configure(text="")
-        # Push duration of the first selected file for size estimation
         if paths:
             dur = VideoCompressor.get_duration(paths[0])
             self._settings_panel.set_duration(dur)
@@ -168,7 +153,7 @@ class MainWindow(ctk.CTk):
             self._settings_panel.set_duration(0)
 
     def _on_compress_clicked(self):
-        # --- validation ---
+        # validation
         if not self._file_panel.has_files():
             self._show_error("Please select at least one video file.")
             return
@@ -183,43 +168,42 @@ class MainWindow(ctk.CTk):
             self._show_error("Please enter a valid bitrate (100 – 10 000).")
             return
 
-        # Check output paths are writable
         for job in jobs:
             out_dir = os.path.dirname(job["output_path"])
             if out_dir and not os.path.isdir(out_dir):
                 try:
                     os.makedirs(out_dir, exist_ok=True)
                 except Exception:
-                    self._show_error(
-                        f"Cannot write to output folder: {out_dir}"
-                    )
+                    self._show_error(f"Cannot write to output folder: {out_dir}")
                     return
 
         self._error_label.configure(text="")
-
-        # --- start compression ---
         self._progress_panel.reset()
         self._set_controls_enabled(False)
         self._last_results = []
 
         total = len(jobs)
 
+        # ── callbacks ────────────────────────────────────────────────
+
         def on_log(msg: str):
-            # Detect job separator emitted by controller and update job counter
-            if "Job" in msg and " of " in msg and total > 1:
+            # Update job counter if this is the separator emitted by controller
+            if total > 1 and "Job" in msg and " of " in msg:
                 try:
                     for line in msg.splitlines():
                         line = line.strip()
                         if "Job" in line and " of " in line:
-                            # Format: "🗂️  Job X of Y: <path>"
-                            after_job = line.split("Job")[1].strip()
-                            idx_str = after_job.split(" of ")[0].strip()
-                            job_idx = int(idx_str) - 1
-                            self._progress_panel.start_progress(job_index=job_idx, total=total)
+                            idx_str = line.split("Job")[1].strip().split(" of ")[0].strip()
+                            self._progress_panel.start_progress(
+                                job_index=int(idx_str) - 1, total=total
+                            )
                             break
                 except Exception:
                     pass
             self._progress_panel.log(msg)
+
+        def on_progress(pct: float, elapsed: float, eta: float):
+            self._progress_panel.update_progress(pct, elapsed, eta)
 
         def on_job_done(idx: int, _total: int, result: dict):
             self._last_results.append(result)
@@ -243,6 +227,7 @@ class MainWindow(ctk.CTk):
             on_job_done=on_job_done,
             on_job_error=on_job_error,
             on_batch_complete=on_batch_complete,
+            on_progress=on_progress,
         )
 
     # ------------------------------------------------------------------
@@ -253,9 +238,8 @@ class MainWindow(ctk.CTk):
         self._error_label.configure(text=f"⚠  {message}")
 
     def _set_controls_enabled(self, enabled: bool):
-        self._compress_btn.configure(
-            state="normal" if enabled else "disabled"
-        )
+        state = "normal" if enabled else "disabled"
+        self._compress_btn.configure(state=state)
         self._file_panel.set_enabled(enabled)
         self._settings_panel.set_enabled(enabled)
 

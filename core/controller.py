@@ -33,6 +33,7 @@ class CompressionController:
 
         # Callbacks set by the UI
         self._on_log: Optional[Callable[[str], None]] = None
+        self._on_progress: Optional[Callable[[float, float, float], None]] = None
         self._on_job_done: Optional[Callable[[int, int, dict], None]] = None
         self._on_job_error: Optional[Callable[[int, int, str], None]] = None
         self._on_batch_complete: Optional[Callable[[], None]] = None
@@ -49,6 +50,7 @@ class CompressionController:
         on_job_done: Callable[[int, int, dict], None],
         on_job_error: Callable[[int, int, str], None],
         on_batch_complete: Callable[[], None],
+        on_progress: Optional[Callable[[float, float, float], None]] = None,
     ):
         """
         Start compressing a list of jobs sequentially.
@@ -70,6 +72,7 @@ class CompressionController:
         self._running = True
         self._cancelled = False
         self._on_log = on_log
+        self._on_progress = on_progress
         self._on_job_done = on_job_done
         self._on_job_error = on_job_error
         self._on_batch_complete = on_batch_complete
@@ -135,6 +138,10 @@ class CompressionController:
         if msg_type == "log":
             if self._on_log:
                 self._on_log(msg["message"])
+
+        elif msg_type == "progress":
+            if self._on_progress:
+                self._on_progress(msg["pct"], msg["elapsed"], msg["eta"])
 
         elif msg_type == "done":
             total = len(self._jobs)
