@@ -283,8 +283,36 @@ class ProgressPanel(ctk.CTkFrame):
 
         self._result_card.grid()
 
-    def show_error(self, message: str):
-        self._status_label.configure(
+    def show_audio_result(self, result: dict):
+        """Show result card for an audio extraction job."""
+        fmt      = result.get("fmt", "audio").upper()
+        size_mb  = result.get("file_size_mb", 0)
+        taken    = result.get("elapsed_s", 0)
+        self._last_output_path = result.get("output_path")
+
+        self._progress_bar.set(1.0)
+
+        self._rc_orig .configure(text=f"{fmt}\nAudio")
+        self._rc_comp .configure(text=f"{size_mb:.2f} MB\nOutput")
+        self._rc_saved.configure(text="✅\nExtracted", text_color="#4caf50")
+        self._rc_time .configure(text=_fmt_time(taken))
+
+        finished_at = time.strftime("%H:%M:%S")
+        self._rc_finished.configure(text=f"Finished at {finished_at}")
+
+        self._status_label.configure(text="✅  Audio extracted", text_color="#4caf50")
+
+        self._stat_pct.configure(
+            text="100%", text_color="#4caf50",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        )
+        self._stat_elapsed.configure(text=f"Elapsed: {_fmt_time(taken)}")
+        self._stat_eta.configure(text="ETA: Done")
+        self._stat_speed.configure(text=f"Size: {size_mb:.1f} MB")
+
+        self._result_card.grid()
+
+    def show_error(self, message: str):        self._status_label.configure(
             text=f"❌  Error: {message[:80]}", text_color="#e05252"
         )
 

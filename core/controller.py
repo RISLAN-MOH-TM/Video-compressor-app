@@ -117,7 +117,9 @@ class CompressionController:
             return
 
         job = dict(self._jobs[self._current_index])
-        job["bitrate"] = self._bitrate
+        # Only set bitrate for compress jobs; audio jobs carry their own keys
+        if job.get("mode", "compress") == "compress":
+            job["bitrate"] = self._bitrate
 
         total = len(self._jobs)
         idx = self._current_index + 1

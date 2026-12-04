@@ -88,7 +88,8 @@ class MainWindow(ctk.CTk):
         )
         self._file_panel.grid(row=0, column=0, pady=(0, 8), sticky="ew")
 
-        self._settings_panel = SettingsPanel(left_scroll, corner_radius=8)
+        self._settings_panel = SettingsPanel(left_scroll, corner_radius=8,
+                                              on_mode_changed=self._on_mode_changed)
         self._settings_panel.grid(row=1, column=0, pady=(0, 8), sticky="ew")
 
         # Compress button lives inside the scroll frame too
@@ -136,6 +137,12 @@ class MainWindow(ctk.CTk):
     # Event handlers
     # ------------------------------------------------------------------
 
+    def _on_mode_changed(self, mode: str):
+        if mode == "audio":
+            self._compress_btn.configure(text="🎵  Extract Audio")
+        else:
+            self._compress_btn.configure(text="🚀  Compress")
+
     def _toggle_theme(self):
         if ctk.get_appearance_mode() == "Dark":
             ctk.set_appearance_mode("light")
@@ -158,15 +165,26 @@ class MainWindow(ctk.CTk):
             self._show_error("Please select at least one video file.")
             return
 
-        jobs = self._file_panel.get_jobs()
+        mode       = self._settings_panel.get_mode()
+        audio_fmt  = self._settings_panel.get_audio_fmt()
+
+        jobs = self._file_panel.get_jobs(mode=mode, audio_fmt=audio_fmt)
         if not jobs:
             self._show_error("No valid jobs found.")
             return
 
-        bitrate = self._settings_panel.get_bitrate()
-        if not bitrate:
-            self._show_error("Please enter a valid bitrate (100 – 10 000).")
-            return
+        if mode == "compress":
+            bitrate = self._settings_panel.get_bitrate()
+            if not bitrate:
+                self._show_error("Please enter a valid bitrate (100 – 10 000).")
+                return
+            for job in jobs:
+                job["bitrate"] = bitrate
+        else:
+            audio_bitrate = self._settings_panel.get_audio_bitrate()
+            for job in jobs:
+                job["audio_fmt"]     = audio_fmt
+                job["audio_bitrate"] = audio_bitrate
 
         for job in jobs:
             out_dir = os.path.dirname(job["output_path"])
@@ -187,7 +205,6 @@ class MainWindow(ctk.CTk):
         # ── callbacks ────────────────────────────────────────────────
 
         def on_log(msg: str):
-            # Update job counter if this is the separator emitted by controller
             if total > 1 and "Job" in msg and " of " in msg:
                 try:
                     for line in msg.splitlines():
@@ -207,7 +224,10 @@ class MainWindow(ctk.CTk):
 
         def on_job_done(idx: int, _total: int, result: dict):
             self._last_results.append(result)
-            self._progress_panel.show_result(result)
+            if result.get("fmt"):            # audio result
+                self._progress_panel.show_audio_result(result)
+            else:
+                self._progress_panel.show_result(result)
 
         def on_job_error(idx: int, _total: int, err: str):
             self._progress_panel.stop_progress()
@@ -219,10 +239,11 @@ class MainWindow(ctk.CTk):
                 self._progress_panel.show_batch_complete(total)
             self._set_controls_enabled(True)
 
+        # Label the compress button based on mode
         self._progress_panel.start_progress(job_index=0, total=total)
         self._controller.start_batch(
             jobs=jobs,
-            bitrate=bitrate,
+            bitrate=self._settings_panel.get_bitrate() if mode == "compress" else "0k",
             on_log=on_log,
             on_job_done=on_job_done,
             on_job_error=on_job_error,

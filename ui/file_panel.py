@@ -200,18 +200,33 @@ class FilePanel(ctk.CTkFrame):
     # Public API
     # ------------------------------------------------------------------
 
-    def get_jobs(self) -> List[dict]:
-        """Return list of {input_path, output_path} dicts."""
+    def get_jobs(self, mode: str = "compress", audio_fmt: str = "mp3") -> List[dict]:
+        """
+        Return list of job dicts.
+        mode:      'compress' or 'audio'
+        audio_fmt: 'mp3', 'aac', 'wav', 'flac'  (used when mode=='audio')
+        """
         jobs = []
+        ext_map = {"mp3": ".mp3", "aac": ".aac", "wav": ".wav", "flac": ".flac"}
         for path in self._input_paths:
-            if self._output_dir_override:
-                out_dir = self._output_dir_override
-            else:
-                out_dir = os.path.dirname(path)
-
+            out_dir = self._output_dir_override or os.path.dirname(path)
             base = os.path.splitext(os.path.basename(path))[0]
-            output_path = os.path.join(out_dir, f"{base}_compressed.mp4")
-            jobs.append({"input_path": path, "output_path": output_path})
+
+            if mode == "audio":
+                ext = ext_map.get(audio_fmt.lower(), ".mp3")
+                output_path = os.path.join(out_dir, f"{base}_audio{ext}")
+                jobs.append({
+                    "input_path":  path,
+                    "output_path": output_path,
+                    "mode":        "audio",
+                })
+            else:
+                output_path = os.path.join(out_dir, f"{base}_compressed.mp4")
+                jobs.append({
+                    "input_path":  path,
+                    "output_path": output_path,
+                    "mode":        "compress",
+                })
         return jobs
 
     def has_files(self) -> bool:
