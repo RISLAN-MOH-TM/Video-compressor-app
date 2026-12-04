@@ -1,3 +1,7 @@
+# Temp files from moviepy
+temp-audio.m4a
+*.m4a
+
 # Python
 __pycache__/
 *.py[cod]
