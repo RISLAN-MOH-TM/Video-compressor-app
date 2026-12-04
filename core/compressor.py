@@ -14,21 +14,23 @@ from typing import Callable, Optional
 
 from moviepy import VideoFileClip
 
-try:
-    import proglog
-    _HAS_PROGLOG = True
-except ImportError:
-    _HAS_PROGLOG = False
+import proglog
 
 
 # ---------------------------------------------------------------------------
-# Custom progress logger
+# Custom progress logger — proper proglog.ProgressBarLogger subclass
 # ---------------------------------------------------------------------------
 
-class _ProgressLogger:
+class _ProgressLogger(proglog.ProgressBarLogger):
     """
-    Minimal drop-in for proglog that extracts frame/t progress and
-    fires on_progress(pct: float, elapsed_s: float, eta_s: float).
+    Subclasses proglog.ProgressBarLogger so moviepy can:
+      • Call it as a function:  logger(message="...")
+      • Iterate frames through: logger.iter_bar(t=[(frame_i, t_s), ...])
+
+    iter_bar calls self(t__total=N) then self(t__index=i) on each frame.
+    bars_callback receives bar="t", attr="index"/"total", value=int.
+
+    We track total frame count and compute pct = frame_i / total * 100.
     """
 
     def __init__(
@@ -36,45 +38,36 @@ class _ProgressLogger:
         duration_s: float,
         on_progress: Callable[[float, float, float], None],
     ):
-        self._duration = max(duration_s, 0.001)
-        self._on_progress = on_progress
-        self._start_time = time.time()
-        self._last_pct = -1.0
+        super().__init__(min_time_interval=0)
+        self._duration   = max(duration_s, 0.001)
+        self._cb         = on_progress
+        self._start      = time.time()
+        self._last_pct   = -1.0
+        self._total      = 0      # total frame count, set when t__total arrives
 
-    # proglog calls bars_callback or callback_* methods — we implement
-    # the ones moviepy actually uses.
+    def bars_callback(self, bar: str, attr: str, value, old_value=None):
+        """Called by proglog each time a bar attribute changes."""
+        if bar != "t":
+            return
 
-    def callback(self, **changes):
-        """Called by proglog with bar state changes."""
-        # Look for 't' (current time in seconds) in any bar index
-        for key, val in changes.items():
-            if key == "index" and isinstance(val, (int, float)):
-                self._emit(float(val))
-                return
-        # Fallback: look for 't' directly
-        t = changes.get("t") or changes.get("index")
-        if t is not None:
-            self._emit(float(t))
+        if attr == "total":
+            self._total = max(int(value), 1)
+            return
 
-    def bars_callback(self, bar, attr, value, old_value=None):
-        """moviepy calls this per bar update."""
-        if attr == "index" and bar in ("t", "chunk"):
-            self._emit(float(value))
+        if attr != "index":
+            return
 
-    def _emit(self, current_s: float):
-        pct = min(current_s / self._duration * 100.0, 99.9)
-        if pct - self._last_pct < 0.5:   # throttle to 0.5% steps
+        # value is the current frame index (int)
+        frame_i = int(value)
+        total   = self._total if self._total > 0 else 1
+
+        pct = min(frame_i / total * 100.0, 99.9)
+        if pct - self._last_pct < 0.4:          # throttle: emit every 0.4%
             return
         self._last_pct = pct
-        elapsed = time.time() - self._start_time
-        eta = (elapsed / pct * (100.0 - pct)) if pct > 0 else 0.0
-        self._on_progress(pct, elapsed, eta)
-
-    # proglog interface stubs (must exist so moviepy doesn't crash)
-    def __enter__(self): return self
-    def __exit__(self, *a): pass
-    def iter_bar(self, **kwargs): return iter([])
-    def print_progress(self): pass
+        elapsed = time.time() - self._start
+        eta     = (elapsed / pct * (100.0 - pct)) if pct > 0 else 0.0
+        self._cb(pct, elapsed, eta)
 
 
 # ---------------------------------------------------------------------------
@@ -147,10 +140,7 @@ class VideoCompressor:
         log("🔄 Compressing… please wait.")
 
         # ── build logger ──────────────────────────────────────────────
-        if on_progress and _HAS_PROGLOG:
-            prog_logger = _ProgressLogger(duration, on_progress)
-        else:
-            prog_logger = None
+        prog_logger = _ProgressLogger(duration, on_progress) if on_progress else None
 
         # ── compress ──────────────────────────────────────────────────
         start = time.time()
